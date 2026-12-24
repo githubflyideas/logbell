@@ -4,6 +4,29 @@ All notable changes to LogBell are recorded here, in English only.
 The format follows Keep a Changelog; versions follow semantic
 versioning.
 
+## [3.1.0] - 2026-12-24
+
+### Added
+
+- Port traffic thresholds gain a match mode: any threshold (ratio or
+  absolute, the default) or all thresholds (every enabled ratio and
+  absolute threshold must hit). A device-wide default can be set, and
+  each port inherits it or overrides it explicitly.
+- Port alerting can be limited by port description per device: all
+  ports (the default), only ports with a description, or only ports
+  whose description contains one of a comma-separated keyword list.
+  Ports outside the filter never alert. A drop-and-down-only option
+  suppresses traffic surge alerts, and an opt-in uplink preset on the
+  monitored ports page sets the keyword filter (uplink, core, trunk)
+  plus drop-and-down-only in one click; nothing is pre-selected.
+- Monitored ports now alert on link down (after the confirm count)
+  and on recovery, subject to the description filter.
+
+### Fixed
+
+- SNMPv3 authentication is placed by offset in the packet.
+- A data race in log queries across shards is fixed.
+
 ## [3.0.0] - 2026-12-23
 
 ### Changed

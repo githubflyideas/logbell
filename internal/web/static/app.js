@@ -714,6 +714,12 @@ const ACT={
  monSort:k=>monSort(k),
  monToggleSel:(k,el)=>monToggleSel(k,el),
  monToggleAllSel:(a,el)=>monToggleAllSel(a,el),
+ monSetPortMatch:(i,el)=>monSetPortMatch(i,el),
+ monSetDevMatch:(i,el)=>monSetDevMatch(i,el),
+ monSetDescFilter:(i,el)=>monSetDescFilter(i,el),
+ monSetDescKeywords:(i,el)=>monSetDescKeywords(i,el),
+ monSetDropOnly:(i,el)=>monSetDropOnly(i,el),
+ monUplinkPreset:(i,el)=>monUplinkPreset(i,el),
  renderMonitored:()=>renderMonitored(),
  pmSetFilt:(di,el)=>pmSetFilt(di,el),
  pmAdvToggle:()=>pmAdvToggle(),
@@ -766,7 +772,7 @@ function pmRememberDeleted(d){
  if(!ports.length)return;
  pmDeleted.set(pmAddrKey(d.addr,d.port),{name:d.name,port:d.port||161,enabled:d.enabled,interval_sec:d.interval_sec,confirm:d.confirm,ports});
 }
-const pmFields=['enabled','tag','min_mbps','up_pct','down_pct','abs_up_mbps','abs_down_mbps','name','alias','speed_mbps','oper_status'];
+const pmFields=['enabled','tag','min_mbps','up_pct','down_pct','abs_up_mbps','abs_down_mbps','match_mode','name','alias','speed_mbps','oper_status'];
 function pmRemember(d,saved){
  pmBase.set(d,{device:saved,ports:new Map((saved.ports||[]).map(p=>[p.index,p]))});
 }
@@ -781,7 +787,7 @@ function pmLabel(d,p,state){
 }
 function pmDirty(d){
  const old=pmBase.get(d)?.device;
- return !old || ['enabled','interval_sec','confirm','port','community','snmp_version','v3_user','v3_auth_proto','v3_auth_pass','v3_priv_proto','v3_priv_pass'].some(k=>old[k]!==d[k]) ||
+ return !old || ['enabled','interval_sec','confirm','port','community','snmp_version','v3_user','v3_auth_proto','v3_auth_pass','v3_priv_proto','v3_priv_pass','default_match_mode','desc_filter','desc_keywords','drop_only'].some(k=>(old[k]||'')!==(d[k]||'')) ||
  d.ports.some(p=>pmState(d,p)!=='Saved');
 }
 function pmLock(busy){
@@ -1009,8 +1015,8 @@ function renderPortMon(){
 // PUT replaces the entire inventory. Partial operations must merge by ifIndex
 // into the persisted snapshot, never splice or re-index the rendered draft.
 function pmConfig(d,ports){
- const {id,name,addr,port,enabled,interval_sec,confirm,default_min_mbps,default_up_pct,default_down_pct,default_abs_up_mbps,default_abs_down_mbps}=d;
- return {id,name,addr,port:port||161,...pmCredOf(d),enabled,interval_sec,confirm,default_min_mbps,default_up_pct,default_down_pct,default_abs_up_mbps,default_abs_down_mbps,ports};
+ const {id,name,addr,port,enabled,interval_sec,confirm,default_min_mbps,default_up_pct,default_down_pct,default_abs_up_mbps,default_abs_down_mbps,default_match_mode,desc_filter,desc_keywords,drop_only}=d;
+ return {id,name,addr,port:port||161,...pmCredOf(d),enabled,interval_sec,confirm,default_min_mbps,default_up_pct,default_down_pct,default_abs_up_mbps,default_abs_down_mbps,default_match_mode:default_match_mode||'',desc_filter:desc_filter||'',desc_keywords:desc_keywords||'',drop_only:!!drop_only,ports};
 }
 async function pmPersist(mode,target,indices=new Set()){
  if(pmBusy||!pmReady)return;
@@ -1172,7 +1178,7 @@ function rateCell(lv,dir,portEnabled,devEnabled,lastError){
  return '<span class="'+(bad?'bad':'hint')+'"'+(lastError?' title="'+esc(lastError)+'"':'')+'>'+LB.tr('No data:')+' '+LB.tr(why)+'</span>'}
 
 // ---------- Monitored ports: flat view of saved, enabled ports, with edit/delete per row ----------
-let MON=[],MON_SORT={k:'device',dir:1},MON_ERRS=[],MON_TIMER=null,MON_LOADING=false,MON_SEQ=0;const MON_SEL=new Set();
+let MON=[],MON_DEVS=[],MON_SORT={k:'device',dir:1},MON_ERRS=[],MON_TIMER=null,MON_LOADING=false,MON_SEQ=0;const MON_SEL=new Set();
 const monKey=x=>(x.devId||x.addr)+'|'+x.index;
 async function loadMonitored(){
  if(MON_LOADING)return; // overlapping refreshes let a slow stale reply overwrite a newer one
@@ -1181,10 +1187,10 @@ async function loadMonitored(){
  if(btn){btn.disabled=true;btn.textContent='Refreshing…'}
  try{const devs=await get('/api/v1/portmon');
   if(seq!==MON_SEQ)return;
-  MON=[];MON_ERRS=devs.filter(d=>d.enabled&&d.last_error).map(d=>(d.name||d.addr)+' ('+d.addr+'): '+d.last_error);
+  MON=[];MON_DEVS=devs.filter(d=>(d.ports||[]).some(pr=>pr.enabled)).map(d=>({device:d.name||d.addr,devId:d.id,addr:d.addr,default_match_mode:d.default_match_mode||'',desc_filter:d.desc_filter||'',desc_keywords:d.desc_keywords||'',drop_only:!!d.drop_only}));MON_ERRS=devs.filter(d=>d.enabled&&d.last_error).map(d=>(d.name||d.addr)+' ('+d.addr+'): '+d.last_error);
   if(!MON_TIMER)MON_TIMER=setInterval(()=>{if(location.hash==='#monitored'&&!document.hidden)loadMonitored()},5000);
   for(const d of devs){const live=Object.fromEntries((d.live||[]).map(x=>[x.index,x]));
-   for(const pr of d.ports||[])if(pr.enabled)MON.push({_i:MON.length,device:d.name||d.addr,devId:d.id,addr:d.addr,devEnabled:!!d.enabled,lastError:d.last_error||'',...pr,live:live[pr.index]||{}})}
+   for(const pr of d.ports||[])if(pr.enabled)MON.push({_i:MON.length,device:d.name||d.addr,devId:d.id,addr:d.addr,devEnabled:!!d.enabled,lastError:d.last_error||'',default_match_mode:d.default_match_mode||'',...pr,live:live[pr.index]||{}})}
   const keys=new Set(MON.map(monKey));for(const k of[...MON_SEL])if(!keys.has(k))MON_SEL.delete(k);
   renderMonitored();
  }catch(e){if(seq===MON_SEQ)$('monTbl').innerHTML='<tr><td class="hint">'+esc(e.message)+'</td></tr>'}
@@ -1222,8 +1228,14 @@ function renderMonitored(){
  const selN=MON.filter(x=>MON_SEL.has(monKey(x))).length;
  for(const id of['monBatchEdit','monBatchDel']){const b=$(id);if(b){b.style.display=adm?'':'none';b.disabled=!selN}}
  const sn=$('monSelN');if(sn)sn.textContent=adm&&selN?LBF('{1} selected',selN):'';
+ const md=$('monMatchDefaults');if(md)md.innerHTML=MON_DEVS.map((d,i)=>'<span style="display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap"><label>'+esc(d.device)+' '+LB.tr('Default match mode')+' '+(adm?'<select data-change="monSetDevMatch" data-arg="'+i+'" title="Any threshold: ratio OR absolute; All thresholds: require both"><option value="any"'+(d.default_match_mode!=='all'?' selected':'')+'>'+LB.tr('Any threshold')+'</option><option value="all"'+(d.default_match_mode==='all'?' selected':'')+'>'+LB.tr('All thresholds')+'</option></select>':'<b>'+LB.tr(d.default_match_mode==='all'?'All thresholds':'Any threshold')+'</b>')+'</label>'
+ +'<label>'+LB.tr('Alert by description')+' '+(adm?'<select data-change="monSetDescFilter" data-arg="'+i+'" title="'+esc(LB.tr('Ports outside the filter never alert: no traffic, no link down'))+'"><option value=""'+(!d.desc_filter?' selected':'')+'>'+LB.tr('All ports')+'</option><option value="described"'+(d.desc_filter==='described'?' selected':'')+'>'+LB.tr('With description')+'</option><option value="keyword"'+(d.desc_filter==='keyword'?' selected':'')+'>'+LB.tr('Description contains keyword')+'</option></select>':'<b>'+LB.tr(d.desc_filter==='described'?'With description':d.desc_filter==='keyword'?'Description contains keyword':'All ports')+'</b>')+'</label>'
+ +(d.desc_filter==='keyword'?(adm?'<input size="22" data-change="monSetDescKeywords" data-arg="'+i+'" value="'+esc(d.desc_keywords)+'" placeholder="uplink, core, trunk" title="'+esc(LB.tr('Comma-separated keywords; a port alerts when its description contains one'))+'">':'<b>'+esc(d.desc_keywords)+'</b>'):'')
+ +(adm?'<label><input type="checkbox" data-change="monSetDropOnly" data-arg="'+i+'"'+(d.drop_only?' checked':'')+'> '+LB.tr('Drop and down only')+'</label>'
+ +'<button data-click="monUplinkPreset" data-arg="'+i+'" title="'+esc(LB.tr('Preset: description contains uplink, core or trunk; only link down and traffic drop alert. Nothing changes until you click.'))+'">'+LB.tr('Uplink preset')+'</button>':'')
+ +'</span>').join('');
  const allSel=adm&&rows.length>0&&rows.every(x=>MON_SEL.has(monKey(x)));
- $('monTbl').innerHTML='<tr>'+(adm?'<th style="width:34px"><input type="checkbox" data-change="monToggleAllSel" aria-label="Select all visible" title="Select all visible"'+(allSel?' checked':'')+'></th>':'')+th('device','Devices')+th('port','Port')+th('status','Status')+th('in','In Mbps / baseline')+th('out','Out Mbps / baseline')+th('tag','Tag')+'<th>Threshold</th>'+(adm?'<th>Action</th>':'')+'</tr>'+
+ $('monTbl').innerHTML='<tr>'+(adm?'<th style="width:34px"><input type="checkbox" data-change="monToggleAllSel" aria-label="Select all visible" title="Select all visible"'+(allSel?' checked':'')+'></th>':'')+th('device','Devices')+th('port','Port')+th('status','Status')+th('in','In Mbps / baseline')+th('out','Out Mbps / baseline')+th('tag','Tag')+'<th>Threshold</th><th>Match mode</th>'+(adm?'<th>Action</th>':'')+'</tr>'+
  (rows.map(x=>{const known=!!x.live.updated_at,up=known&&x.live.oper_status===1;
   return '<tr>'+(adm?'<td><input type="checkbox" data-change="monToggleSel" data-arg="'+esc(monKey(x))+'" aria-label="Select port (batch actions)"'+(MON_SEL.has(monKey(x))?' checked':'')+'></td>':'')+'<td><b>'+esc(x.device)+'</b><br><span class="hint">'+esc(x.addr)+(x.devEnabled?'':' · '+LB.tr('Device disabled'))+'</span></td>'+
   '<td>'+esc(x.name||('#'+x.index))+(x.alias?'<br><span class="hint">'+esc(x.alias)+'</span>':'')+'</td>'+
@@ -1232,9 +1244,51 @@ function renderMonitored(){
   '<td>'+rateCell(x.live,'out',true,x.devEnabled,x.lastError)+'</td>'+
   '<td>'+esc(x.tag||'-')+'</td>'+
   '<td class="hint">'+LBF('Floor {1} · surge {2}%/{3}M · drop {4}%/{5}M',x.min_mbps||0,x.up_pct||0,x.abs_up_mbps||0,x.down_pct||0,x.abs_down_mbps||0)+'</td>'+
+  '<td>'+(adm?'<select style="width:118px" data-change="monSetPortMatch" data-arg="'+x._i+'" title="Any threshold: ratio OR absolute; All thresholds: require both"><option value=""'+(!x.match_mode?' selected':'')+'>Inherit ('+(x.default_match_mode==='all'?'All':'Any')+')</option><option value="any"'+(x.match_mode==='any'?' selected':'')+'>Any threshold</option><option value="all"'+(x.match_mode==='all'?' selected':'')+'>All thresholds</option></select>':LB.tr((x.match_mode||x.default_match_mode)==='all'?'All thresholds':'Any threshold'))+'</td>'+
   (adm?'<td style="white-space:nowrap"><button data-click="monEdit" data-arg="'+x._i+'">Edit</button> <button class="btn-d" data-click="monDelPort" data-arg="'+x._i+'">Delete</button></td>':'')+'</tr>'}).join('')||
-  '<tr><td colspan="9" class="hint" style="padding:18px;text-align:center">'+(MON.length?'No ports match the filter':'No monitored ports yet; tick and save them in “SNMP discovery”')+'</td></tr>')}
+  '<tr><td colspan="10" class="hint" style="padding:18px;text-align:center">'+(MON.length?'No ports match the filter':'No monitored ports yet; tick and save them in “SNMP discovery”')+'</td></tr>')}
 
+// Match mode lives on the monitored-ports page: changing a select saves
+// straight away with one full-config PUT, like delete and batch edit.
+async function monApplyMatch(mut){
+ const devs=await get('/api/v1/portmon');
+ const plan=devs.map(d=>{const{has_community,has_v3_auth,has_v3_priv,last_poll,last_error,live,...cfg}=d;mut(cfg,d);return cfg});
+ await api('PUT','/api/v1/portmon',plan)}
+const monSameDev=(cfg,x)=>(x.devId&&cfg.id===x.devId)||cfg.addr===x.addr;
+async function monSetPortMatch(i,el){
+ const x=MON[i];if(!x)return;el.disabled=true;
+ try{await monApplyMatch(cfg=>{if(monSameDev(cfg,x))for(const p of cfg.ports||[])if(p.index===x.index)p.match_mode=el.value});
+  toast('Saved')}catch(e){toast(e.message,'bad')}
+ loadMonitored()}
+async function monSetDevMatch(i,el){
+ const x=MON_DEVS[i];if(!x)return;el.disabled=true;
+ try{await monApplyMatch(cfg=>{if(monSameDev(cfg,x))cfg.default_match_mode=el.value});
+  toast('Saved')}catch(e){toast(e.message,'bad')}
+ loadMonitored()}
+async function monSetDescFilter(i,el){
+ const x=MON_DEVS[i];if(!x)return;
+ if(el.value==='keyword'&&!x.desc_keywords){toast(LB.tr('Type keywords first, then pick the keyword filter'),'bad');loadMonitored();return}
+ el.disabled=true;
+ try{await monApplyMatch(cfg=>{if(monSameDev(cfg,x))cfg.desc_filter=el.value});
+  toast('Saved')}catch(e){toast(e.message,'bad')}
+ loadMonitored()}
+async function monSetDescKeywords(i,el){
+ const x=MON_DEVS[i];if(!x)return;el.disabled=true;
+ try{await monApplyMatch(cfg=>{if(monSameDev(cfg,x))cfg.desc_keywords=el.value});
+  toast('Saved')}catch(e){toast(e.message,'bad')}
+ loadMonitored()}
+async function monSetDropOnly(i,el){
+ const x=MON_DEVS[i];if(!x)return;el.disabled=true;
+ try{await monApplyMatch(cfg=>{if(monSameDev(cfg,x))cfg.drop_only=el.checked});
+  toast('Saved')}catch(e){toast(e.message,'bad')}
+ loadMonitored()}
+// Uplink preset: opt-in only. The default stays all ports; clicking
+// sets the keyword filter and drop-and-down-only in one save.
+async function monUplinkPreset(i,el){
+ const x=MON_DEVS[i];if(!x)return;el.disabled=true;
+ try{await monApplyMatch(cfg=>{if(monSameDev(cfg,x)){cfg.desc_filter='keyword';cfg.desc_keywords='uplink, core, trunk';cfg.drop_only=true}});
+  toast('Saved')}catch(e){toast(e.message,'bad')}
+ loadMonitored()}
 async function monEdit(i){
  const x=MON[i];if(!x)return;
  location.hash='#ports';
@@ -1292,6 +1346,10 @@ function monBatchEdit(){
  for(const[k,lbl,ty]of fields){const l=document.createElement('label');l.textContent=lbl;
   const inp=document.createElement('input');inp.type=ty;if(ty==='number'){inp.min='0';inp.step='any'}
   inputs[k]=inp;l.append(inp);box.append(l)}
+ const ml=document.createElement('label');ml.textContent=LB.tr('Match mode');
+ const ms=document.createElement('select');
+ for(const[v,t]of[['','Unchanged'],['any','Any threshold'],['all','All thresholds']]){const o=document.createElement('option');o.value=v;o.textContent=LB.tr(t);ms.append(o)}
+ inputs.match_mode=ms;ml.append(ms);box.append(ml);
  const bar=document.createElement('div');bar.className='dlg-btns';
  const no=document.createElement('button');no.type='button';no.textContent='Cancel';
  const ok=document.createElement('button');ok.type='button';ok.className='primary';ok.textContent='Save';
@@ -1301,6 +1359,7 @@ function monBatchEdit(){
  ok.onclick=async()=>{const patch={};
   for(const[k,,ty]of fields){const v=inputs[k].value.trim();if(v==='')continue;
    if(ty==='number'){const num=Number(v);if(!Number.isFinite(num)||num<0){toast('Values cannot be negative','bad');return}patch[k]=num}else patch[k]=v}
+  if(inputs.match_mode.value)patch.match_mode=inputs.match_mode.value;
   if(!Object.keys(patch).length){toast('Nothing filled in to change','bad');return}
   ok.disabled=true;
   try{await monBatchApply(p=>{Object.assign(p,patch)});done();toast(LBF('Batch-edited {1} ports',n));loadMonitored()}
