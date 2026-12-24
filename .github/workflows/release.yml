@@ -1,5 +1,5 @@
 name: release
-# Pushing a tag like v1.3.0 triggers this: confirm the tag is on main, then build the four platform
+# Pushing a tag like v1.3.0 triggers this: first run the full gate on Linux, run tests on Windows, confirm the tag is on main, and confirm the previous release's upgrade fixture is in place; once all pass, build the four platform
 # binaries, a CycloneDX SBOM per platform, SHA256SUMS, a SLSA build provenance attestation and a Sigstore keyless signature over SHA256SUMS,
 # and attach them to the Release of the same name. If the Release already exists (created on the web) files are added to it; otherwise it is created.
 # How to verify a download: SECURITY.md, "Verifying a release".
@@ -9,8 +9,27 @@ on:
 permissions:
   contents: read
 jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - run: bash scripts/gate.sh
+  windows-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+      - run: go test -count=1 ./...
   on-main:
-    # Official releases come only from main: the commit the tag points at must already be on main. Otherwise the README and toolchain on main would not match the version users have.
+    # Official releases come only from main: the commit the tag points at must already be on main. Otherwise the README, fixtures, and toolchain on main would not match the version users have.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -26,8 +45,29 @@ jobs:
             exit 1
           fi
           echo "Tag $TAG is on main"
+  upgrade-fixture:
+    # Upgrade compatibility is a hard requirement: a data-directory fixture from the previous official release must already be in testdata/upgrade/,
+    # so the gate's TestUpgradeFromReleases opens it with the new program. Without it, no release.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: previous release has an upgrade fixture
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          prev=$(git tag -l 'v*' | sort -V | awk -v t="$TAG" '$0 == t {print p; exit} {p = $0}')
+          if [ -z "$prev" ]; then echo "No earlier release; skipping"; exit 0; fi
+          # Releases before the v3.0.0 baseline are not upgraded from; there is nothing to check for them.
+          if [ "$(printf '%s\nv3.0.0\n' "$prev" | sort -V | head -n 1)" != "v3.0.0" ]; then echo "$prev predates the v3.0.0 baseline; skipping"; exit 0; fi
+          if [ ! -f "cmd/logbell/testdata/upgrade/$prev/expect.json" ]; then
+            echo "::error::Missing the $prev upgrade fixture cmd/logbell/testdata/upgrade/$prev/ (see the README.md in that directory)"
+            exit 1
+          fi
+          echo "Upgrade fixture for previous release $prev is in place"
   build:
-    needs: [on-main]
+    needs: [gate, windows-test, on-main, upgrade-fixture]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -99,5 +139,5 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" out/* --clobber
           else
-            gh release create "$TAG" out/* --title "LogBell $TAG" --generate-notes
+            gh release create "$TAG" out/* --title "Logbell $TAG" --generate-notes
           fi

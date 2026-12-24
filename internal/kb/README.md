@@ -1,7 +1,7 @@
 # Log knowledge base (kb)
 
 Real log formats from each vendor's official *System Log Reference*, extracted into structured data and built into the program.
-It is a long-term asset of LogBell: rule templates, the event library, and the "what does this log mean" text in log details all take their basis from here.
+It is a long-term asset of Logbell: rule templates, the event library, and the "what does this log mean" text in log details all take their basis from here.
 
 ## What is collected, and what is not
 
@@ -18,6 +18,8 @@ Explanations and recommended actions are written by us; we do not translate or c
 
 - **Mnemonic type** (`kind` empty): vendor logs from switches and routers, in the form `module/severity/mnemonic`. Extracted in bulk from official documents by script.
 - **Keyword type** (`kind: "keyword"`): logs without mnemonics, such as Linux and databases. Curated by hand; every entry must have a source link and a one-sentence explanation, and may declare the event it should trigger (`event`) or be marked benign (`benign`, e.g. `hard resetting link` at boot).
+
+Keyword entries are "executable": `internal/syslog/kb_audit_test.go` feeds every example to the event library; a declared event must be triggered, and a benign entry must not trigger any fault event. The knowledge base is not documentation; it is tested.
 
 ## Current state
 
@@ -47,3 +49,14 @@ Other vendors are not collected yet, for these reasons (anything without a finda
 # 2. Extract
 python3 scripts/kb/h3c.py internal/kb/data/h3c.json "ID=document URL=local HTML file" ...
 ```
+
+After generation, `go test ./internal/kb` checks: every example must start with `module/severity/mnemonic` and match its entry; entries where the manual contradicts itself (example and severity disagree) are dropped at extraction time.
+
+## How it guards the event library
+
+`internal/syslog/kb_audit_test.go` uses the knowledge base as an independent criterion to audit the event library:
+
+- recovery messages whose mnemonic ends in `_CLEAR`, `_RECOVER`, `_RESUME`, `_NORMAL`, … must not be treated as faults;
+- fault messages in the manuals (power, fan, optical module, loop, login failure, …) must be recognised.
+
+When a new vendor is added later, add the data here, then add the corresponding audit cases.
