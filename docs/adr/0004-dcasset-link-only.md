@@ -14,4 +14,4 @@ Store one dcasset base address (`dcasset_link` in `settings.json`, admin-only, a
 
 - No token to leak, no network dependency, no new failure mode: with no address set, nothing changes.
 - The user's own dcasset login decides what they can see; Logbell shows no dcasset data inline.
-- The address is a new field, so the frozen upgrade fixtures and their assertion that v1's `dcasset_url` is discarded stay untouched.
+- The address is a new field.

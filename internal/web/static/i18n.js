@@ -31,7 +31,9 @@ function tr(s){
  if(t.includes(" / ")){const p=parts(t.split(" / "));if(p)return s.replace(t,()=>p.join(" / "))}
  return s;
 }
-function f(key,...args){const e=lookup(key);return (e===null?key:e).replace(/\{(\d+)\}/g,(m,n)=>n>0&&n<=args.length?String(args[n-1]):m)}
+function f(key,...args){const e=lookup(key),s=(e===null?key:e).replace(/\{(\d+)\}/g,(m,n)=>n>0&&n<=args.length?String(args[n-1]):m);
+ return e===null?s.replace(/(^|[^\d.,])1 (default rule|day|device|port|problem|rule|channel|alert|hour|minute|second|log)s( are)?\b/g,(m,a,w,are)=>a+'1 '+w+(are?' is':'')):s} // English only: "1 port", not "1 ports"
+
 const orig=new WeakMap(); // text node -> English source
 const SKIP=/^(SCRIPT|STYLE|CODE|PRE|TEXTAREA)$/;
 const skipped=n=>SKIP.test(n.tagName)||n.getAttribute("translate")==="no";
@@ -51,7 +53,7 @@ const _a=window.alert.bind(window),_c=window.confirm.bind(window);
 window.alert=m=>_a(tr(String(m)));window.confirm=m=>_c(tr(String(m)));
 // source returns the English text of an element whose text may have been translated
 function source(el){let s="";const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);for(let n=w.nextNode();n;n=w.nextNode())s+=orig.has(n)?orig.get(n):n.nodeValue;return s.trim()}
-// theme: five colour themes, same names as vyos-sflow; choice kept per browser, default gray
+// theme: choice kept per browser, default gray
 const THEMES=["light","gray","slate","navy","black"];
 let theme=localStorage.getItem("logbell.theme");if(!THEMES.includes(theme))theme="gray";
 function setTheme(t){if(THEMES.includes(t)){theme=t;localStorage.setItem("logbell.theme",t)}document.documentElement.dataset.theme=theme;document.querySelectorAll("[data-lb-theme] button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.theme===theme?"true":"false"))}
